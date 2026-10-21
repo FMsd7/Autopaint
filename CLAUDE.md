@@ -37,6 +37,8 @@ Joystick-controlled painting gantry (ECEN1400 project).
 - Always build both after changes and fix errors before finishing.
 - Libraries (lib_deps): AccelStepper, Servo. Serial monitor: pio device monitor
 - monitor_speed in platformio.ini must match SERIAL_BAUD in config.h (115200).
+- Git repo (branch main), to be shared with teammates via GitHub. .gitignore excludes .pio/ and
+  machine-specific .vscode files; .vscode/settings.json and extensions.json are shared on purpose.
 
 ## Firmware behavior
 - Power-up: servo up, both axes home toward their limit switches, back off, set position 0.
