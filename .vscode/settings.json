@@ -1,0 +1,8 @@
+{
+    // Hide generated folders from the Explorer sidebar and search.
+    // They still exist and PlatformIO still uses them. Delete a line to show it again.
+    "files.exclude": {
+        "**/.pio": true,
+        "**/.vscode": true
+    }
+}
