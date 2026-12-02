@@ -5,7 +5,7 @@ Joystick-controlled painting gantry (ECEN1400 project).
 ## Hardware
 - Board: Arduino Uno R3 (ATmega328P, 2 KB RAM, 32 KB flash)
 - Stepper drivers: A4988 x2, 1/4 microstepping (MS1 to +5V; MS2, MS3 to GND), RESET and SLEEP tied
-  to +5V, 100 uF cap on each VMOT. Schematic v1 still shows MS2+MS3 on +5V (1/16): update it.
+  to +5V, 100 uF cap on each VMOT.
   Coarser stepping because the Uno's ~4000 steps/s total (X+Y) software step limit caps speed
   (1/16 -> 1/8 -> 1/4, 2026-10-28). MICROSTEPS in config.h must match the MS wiring.
 - X axis: [motor type, steps/rev, lead screw or belt pitch]
@@ -28,9 +28,11 @@ Joystick-controlled painting gantry (ECEN1400 project).
 - Z-UP button A4, Z-DOWN button A5
 - All switches/buttons: to GND, INPUT_PULLUP, LOW = pressed. A4/A5 are I2C pins: unusable for I2C now.
 - Free pins: D7, D8, D12 (D13 has the LED; avoid for inputs). D0/D1 are USB serial.
-- Schematic v1 is out of date (2026-10-20): J1 must become a 5-pin joystick connector on A0-A3 + GND
-  (drop its 5 V and R1 100 ohm), Z buttons move from A2/A3 to A4/A5. Also fix SW1/SW2: switch labelled
-  "UP" (SW2) is on net Z-DOWN, "DOWN" (SW1) on Z-UP. Code follows net names.
+- Final schematic: hardware/CDR Schematic for visual.kicad_sch (KiCad 10), with exported
+  hardware/AutoPaint_Schematic.pdf and .svg. Shows 1/4 microstepping, 5-pin joystick on A0-A3,
+  Z buttons on A4/A5. Copied from Documents/AutoPaintSchematic v1/CDR Schematic for visual on
+  2026-12-02: if the schematic is edited there, re-copy it and re-export (kicad-cli sch export pdf/svg).
+  The older "AutoPaintSchematic v1" project is out of date.
 
 ## Build
 - Windows. PlatformIO command: %USERPROFILE%\.platformio\penv\Scripts\pio.exe
