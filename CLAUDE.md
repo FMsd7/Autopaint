@@ -4,17 +4,21 @@ Joystick-controlled painting gantry (ECEN1400 project).
 
 ## Hardware
 - Board: Arduino Uno R3 (ATmega328P, 2 KB RAM, 32 KB flash)
-- Stepper drivers: A4988 x2, 1/8 microstepping (MS1, MS2 to +5V; MS3 to GND), RESET and SLEEP tied
-  to +5V, 100 uF cap on each VMOT. Schematic v1 still shows MS3 on +5V (1/16): update it.
-  Changed from 1/16 to 1/8 because the Uno's ~4000 steps/s total (X+Y) software step limit caps speed.
+- Stepper drivers: A4988 x2, 1/4 microstepping (MS1 to +5V; MS2, MS3 to GND), RESET and SLEEP tied
+  to +5V, 100 uF cap on each VMOT. Schematic v1 still shows MS2+MS3 on +5V (1/16): update it.
+  Coarser stepping because the Uno's ~4000 steps/s total (X+Y) software step limit caps speed
+  (1/16 -> 1/8 -> 1/4, 2026-10-28). MICROSTEPS in config.h must match the MS wiring.
 - X axis: [motor type, steps/rev, lead screw or belt pitch]
 - Y axis: dual lead screws synced by belt, driven by one motor (schematic v1)
 - Z axis: servo (mechanism still in development)
-- Limit switches: one per axis at the home (min) end, wired to ground, INPUT_PULLUP (LOW = pressed)
+- Limit switches: one per axis at the home (min) end, INPUT_PULLUP (LOW = pressed). Microswitch
+  wiring: COM to GND, NO to the Uno pin, NC unused (code assumes NO; NC would need inverted reads).
 - Input: arcade joystick, 5 wires (4 direction microswitches + common to GND), on/off only, no 5 V
   needed. Plus Z-UP / Z-DOWN push buttons.
 - Power: 12 V barrel jack -> SW3 on/off -> +12V (motor VMOT and Uno VIN).
   Uno 5 V feeds driver logic. Servo has its own LM2596 5 V rail (GND common with Uno).
+  Buck module is an HW-411 (adjustable LM2596 board): set output to 5.0 V with its pot before
+  connecting the servo; no extra parts needed. 470-1000 uF cap across the servo +/- is recommended.
 
 ## Pin map (source of truth is include/config.h)
 - X DIR D2, X STEP D3, Y DIR D4, Y STEP D5, shared driver EN D6 (active LOW, R2 10k pull-up)
@@ -41,25 +45,49 @@ Joystick-controlled painting gantry (ECEN1400 project).
   machine-specific .vscode files; .vscode/settings.json and extensions.json are shared on purpose.
 
 ## Firmware behavior
-- Power-up: servo up, both axes home toward their limit switches, back off, set position 0.
-- Homing fails (no switch within travel + HOMING_EXTRA_MM): drivers disabled, error on serial.
+- Power-up: servo to SERVO_UP_DEG, wait SERVO_HOME_WAIT_MS (no servo feedback; Z buttons ignored),
+  then both axes home toward their limit switches, back off, set position 0.
+- Homing has no distance limit or failure state (removed 2026-11-08 at the user's request): it
+  seeks until the switch triggers, so a dead switch or wrong DIR_INVERT grinds into the frame.
 - After homing: each joystick direction runs its axis at full max speed (on/off, no proportional
   speed) with acceleration ramping; diagonals move both axes; soft limits keep 0..travel.
-- Z buttons work at any time: holding one moves the servo gradually (SERVO_SPEED_DEG_S) toward
+- Z buttons work any time after the servo wait: holding one moves the servo gradually (SERVO_SPEED_DEG_S) toward
   SERVO_UP_DEG / SERVO_DOWN_DEG, which are the travel limits; releasing stops it (variable height).
 - Bench test: prints joyL/R/D/U, limit switches, Z buttons (1 = pressed) and servo angle; keys x/X y/Y jog,
   u/d servo jump to up/down limit, e enable, p print, ? help. Z buttons behave as in firmware.
+  Joystick drives X/Y at max speed (no far-end soft limit). Hitting a limit switch zeroes that axis
+  at -X/Y_HOMING_BACKOFF_MM, so the printed xPos/yPos (mm) equal firmware coordinates: the far-end
+  reading is X/Y_TRAVEL_MM directly. Valid for the current X/Y_LEAD_MM; if the lead changes,
+  rescale travel (travel x new lead / old lead) or re-measure.
 
 ## Status
 - Servo + Z buttons bench-tested (2026-10-12): hold-to-move works. With 30..90 deg commanded the
-  servo only moved ~40 deg, so SERVO_UP_DEG was raised to 150 (unverified). It stopped working after
+  servo only moved ~40 deg, so the range was widened to 30..150. Servo went DOWN at power-up, so
+  (2026-11-04) UP = 30, DOWN = 150 (smaller angle lifts; verified: servo now goes up at power-up).
+  2026-11-08: full range UP = 0, DOWN = 180 (untested; buzzing at an end = hard stop, pull it in). It stopped working after
   a few seconds: likely the servo browning out the Uno on USB/Uno 5 V (no code timeout exists).
   Check for the bench header reprinting (= reset); fix by using the separate servo 5 V rail
   (common GND) or a 100-470 uF cap at the servo.
   Z buttons were on A2/A3 for that test; now A4/A5 (rewire).
-- Steppers, arcade joystick, limit switches not run on hardware yet. Next: bench test to check joystick
-  directions (an arcade stick presses the switch opposite the push direction, so swap the pin
-  constants or wires if L/R or U/D read backwards), DIR_INVERT, servo angles, screw lead, travel.
+- A4988 current limit: Vref = I_limit x 8 x Rsense (sense resistor R050/R068/R100). Vref set on
+  both drivers (2026-11-08; value not recorded). Vref does not depend on microstepping.
+- Leads measured 2026-11-08 from one 10 mm jog: X 13.6 mm (moved 17), Y 16.8 mm (moved 21); were 8.
+  Re-check over 10 jogs for accuracy. All mm values are real mm from here on.
+- Max speed: smooth on hardware at 1500 steps/s per axis, accel 3000 steps/s^2 (2026-11-04; rough
+  at 2000 steps/s / 4000 steps/s^2). With the measured leads that is X 25.5 / Y 31.5 mm/s,
+  accel X 51 / Y 63 mm/s^2. Team wants max speed: if raising, change one value at a time.
+- Both motors working on hardware (2026-10-28). The erratic motor (rough, reversing at random points)
+  was bad crimping on its motor wires: if it recurs, check crimps and coil pairing first.
+  Commands must be typed in the serial monitor (pio device monitor), not the PowerShell terminal.
+  Never (un)plug motors with 12 V on: it can destroy the A4988.
+- Homing (X/Y_DIR_INVERT = true) and joystick directions: all working on hardware (2026-11-08).
+  Homing speed 15 mm/s (real), untested.
+- Travel (2026-11-08): old code-mm limits 195/290 went much too far (wrong 8 mm leads). 150/250 real
+  mm tested, then X 164 mm, Y 314 mm (untested). Physical length ~235/330 mm.
+  Microstepping is 1/4 (MICROSTEPS = 4).
+  Homing backoff: X 2.9 mm, Y 4 mm (untested). Soft limits are distance-based: the ramp caps speed
+  at sqrt(2 x accel x distance left), so they hold for any max speed/accel (stop dist = v^2/2a).
+- 2026-12-02: code declared final by the user and pushed to GitHub (origin FMsd7/Autopaint).
 - Gotcha: the project is in OneDrive and syncs from two PCs. Sync conflicts create "<name>-Baloo.*"
   copies and can put an OLD version back under the real name; a second .cpp in src/ breaks the build.
   Compare dates/contents before using either, keep the newest, then delete the stale copy.
@@ -67,7 +95,7 @@ Joystick-controlled painting gantry (ECEN1400 project).
 ## Keeping this file current
 Update this CLAUDE.md yourself, without being asked, in the same session whenever something important
 is discovered or added, and tell the user what changed. Examples:
-- A TBD value is measured (also update config.h and its TBD list)
+- A config.h value is changed or re-measured
 - Hardware, wiring, pins, or the schematic change
 - A module, build environment, library, or bench command is added or removed
 - Something is tested on hardware (update Status), or a bug/gotcha is found that a future session must know
@@ -83,12 +111,13 @@ Keep it short: facts and rules only, no history. Don't copy what the code alread
 - Keep RAM use low: no String class, use F() for serial text
 - Bluetooth/app control is a reach goal; don't add it yet
 
-## Unknown values (TBD)
-Pins, dimensions, speeds, and travel limits are not final.
+## Values (final as of 2026-12-02)
+The user declared all code and config.h values final: no TBD list or "TBD"/"untested" notes.
 - Every pin, dimension, speed, and tuning value is a named constant in include/config.h.
 - No raw numbers anywhere else in the code.
-- Each placeholder gets a comment: units, and "TBD - placeholder".
 - Use physical units (mm, mm/s, mm/s^2) and derive step values from them,
   e.g. STEPS_PER_MM computed from steps/rev, microsteps, and screw lead.
-- Placeholder pins must be valid, non-conflicting Uno pins so the code compiles and can be bench-tested.
-- Keep a TBD list at the top of config.h of every value still to be measured.
+
+## Comment style
+Comments are short, basic descriptions of each section/function/constant (what it is or does,
+plus units). No history, dates, test notes, or uncertainty in code comments; those belong here.

@@ -7,10 +7,10 @@
 
 namespace {
 
-enum class AxisState : uint8_t { Idle, HomingSeek, HomingBackoff, Ready, Failed };
+// Axis states, in order
+enum class AxisState : uint8_t { Idle, HomingSeek, HomingBackoff, Ready };
 
-// Everything one axis needs. Speeds are in steps/s, positions in steps,
-// with 0 at the home position (just off the limit switch).
+// Settings and state for one axis (speeds in steps/s, positions in steps, 0 = home)
 struct Axis {
   AccelStepper &stepper;
   const long travelSteps;
@@ -18,39 +18,40 @@ struct Axis {
   const float accel;
   const float homingSpeed;
   const long backoffSteps;
-  const long homingMaxSteps;
   bool (*const limitPressed)();
   AxisState state;
   float targetSpeed;
   float currentSpeed;
 };
 
+// Stepper drivers and axes
 AccelStepper xStepper(AccelStepper::DRIVER, X_STEP_PIN, X_DIR_PIN);
 AccelStepper yStepper(AccelStepper::DRIVER, Y_STEP_PIN, Y_DIR_PIN);
 
 Axis xAxis = {xStepper, X_TRAVEL_STEPS, X_MAX_SPEED_STEPS_S, X_ACCEL_STEPS_S2, X_HOMING_STEPS_S,
-              X_HOMING_BACKOFF_STEPS, X_HOMING_MAX_STEPS, xLimitPressed,
+              X_HOMING_BACKOFF_STEPS, xLimitPressed,
               AxisState::Idle, 0.0f, 0.0f};
 Axis yAxis = {yStepper, Y_TRAVEL_STEPS, Y_MAX_SPEED_STEPS_S, Y_ACCEL_STEPS_S2, Y_HOMING_STEPS_S,
-              Y_HOMING_BACKOFF_STEPS, Y_HOMING_MAX_STEPS, yLimitPressed,
+              Y_HOMING_BACKOFF_STEPS, yLimitPressed,
               AxisState::Idle, 0.0f, 0.0f};
 
 Axis *const axes[] = {&xAxis, &yAxis};
 
 unsigned long lastRampMs = 0;
 
+// Turn both drivers on or off (enable pin is active LOW)
 void setDriversEnabled(bool enabled) {
-  digitalWrite(STEPPER_EN_PIN, enabled ? LOW : HIGH);   // A4988 ENABLE is active LOW
+  digitalWrite(STEPPER_EN_PIN, enabled ? LOW : HIGH);
 }
 
+// Stop an axis immediately
 void stopAxis(Axis &a) {
   a.targetSpeed = 0.0f;
   a.currentSpeed = 0.0f;
   a.stepper.setSpeed(0.0f);
 }
 
-// Move currentSpeed toward targetSpeed by at most accel * dt, and never faster
-// than the axis can stop from before reaching either end of travel (v^2 = 2ad).
+// Accelerate toward the target speed, slowing down near either end of travel
 void rampSpeed(Axis &a, float dtS) {
   long pos = a.stepper.currentPosition();
   float target = a.targetSpeed;
@@ -68,23 +69,24 @@ void rampSpeed(Axis &a, float dtS) {
   a.stepper.setSpeed(a.currentSpeed);
 }
 
+// Run one axis according to its state
 void updateAxis(Axis &a, bool doRamp, float dtS) {
   switch (a.state) {
+    // Move toward the limit switch until it is pressed
     case AxisState::HomingSeek:
       if (a.limitPressed()) {
         a.stepper.setCurrentPosition(0);
-        a.stepper.setSpeed(a.homingSpeed);   // back off the switch
+        a.stepper.setSpeed(a.homingSpeed);
         a.state = AxisState::HomingBackoff;
-      } else if (a.stepper.currentPosition() <= -a.homingMaxSteps) {
-        a.state = AxisState::Failed;         // went past full travel without finding the switch
       } else {
         a.stepper.runSpeed();
       }
       break;
 
+    // Move off the switch, then set this spot as home
     case AxisState::HomingBackoff:
       if (a.stepper.currentPosition() >= a.backoffSteps) {
-        a.stepper.setCurrentPosition(0);     // this spot is home
+        a.stepper.setCurrentPosition(0);
         stopAxis(a);
         a.state = AxisState::Ready;
       } else {
@@ -92,11 +94,11 @@ void updateAxis(Axis &a, bool doRamp, float dtS) {
       }
       break;
 
+    // Normal operation: follow the joystick within the travel limits
     case AxisState::Ready: {
       if (doRamp) {
         rampSpeed(a, dtS);
       }
-      // Hard stop as a backstop to the ramp's soft limits.
       long pos = a.stepper.currentPosition();
       bool blockedLow = a.currentSpeed < 0.0f && (pos <= 0 || a.limitPressed());
       bool blockedHigh = a.currentSpeed > 0.0f && pos >= a.travelSteps;
@@ -109,15 +111,15 @@ void updateAxis(Axis &a, bool doRamp, float dtS) {
     }
 
     case AxisState::Idle:
-    case AxisState::Failed:
       break;
   }
 }
 
 }  // namespace
 
+// Set up the enable pin and motor directions (drivers start off)
 void motionBegin() {
-  digitalWrite(STEPPER_EN_PIN, HIGH);   // set HIGH before OUTPUT so drivers never blip on
+  digitalWrite(STEPPER_EN_PIN, HIGH);
   pinMode(STEPPER_EN_PIN, OUTPUT);
 
   xStepper.setPinsInverted(X_DIR_INVERT, false, false);
@@ -128,16 +130,18 @@ void motionBegin() {
   }
 }
 
+// Start both axes moving toward their limit switches
 void motionStartHoming() {
   for (Axis *a : axes) {
     stopAxis(*a);
     a->stepper.setCurrentPosition(0);
-    a->stepper.setSpeed(-a->homingSpeed);   // toward the limit switch
+    a->stepper.setSpeed(-a->homingSpeed);
     a->state = AxisState::HomingSeek;
   }
   setDriversEnabled(true);
 }
 
+// Update both axes; speed ramping runs every MOTION_UPDATE_MS
 void motionUpdate() {
   unsigned long now = millis();
   bool doRamp = now - lastRampMs >= MOTION_UPDATE_MS;
@@ -150,25 +154,14 @@ void motionUpdate() {
   for (Axis *a : axes) {
     updateAxis(*a, doRamp, dtS);
   }
-
-  // If either axis fails, stop everything and cut motor power.
-  if (motionHomingFailed()) {
-    for (Axis *a : axes) {
-      stopAxis(*a);
-      a->state = AxisState::Failed;
-    }
-    setDriversEnabled(false);
-  }
 }
 
+// True once both axes are homed
 bool motionIsHomed() {
   return xAxis.state == AxisState::Ready && yAxis.state == AxisState::Ready;
 }
 
-bool motionHomingFailed() {
-  return xAxis.state == AxisState::Failed || yAxis.state == AxisState::Failed;
-}
-
+// Set target speeds (ignored until homed)
 void motionSetVelocity(float xFraction, float yFraction) {
   if (!motionIsHomed()) {
     return;

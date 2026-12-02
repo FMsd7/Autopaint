@@ -12,13 +12,15 @@ unsigned long lastStepMs = 0;
 
 }  // namespace
 
+// Set up the buttons and servo, and lift the brush
 void servoZBegin() {
   pinMode(Z_UP_BUTTON_PIN, INPUT_PULLUP);
   pinMode(Z_DOWN_BUTTON_PIN, INPUT_PULLUP);
   zServo.attach(Z_SERVO_PIN);
-  zServo.write(angle);   // start with the brush lifted
+  zServo.write(angle);
 }
 
+// While one Z button is held, move the servo 1 degree toward that button's limit
 void servoZUpdate() {
   if (millis() - lastStepMs < SERVO_STEP_MS) {
     return;
@@ -28,8 +30,7 @@ void servoZUpdate() {
   bool upPressed = digitalRead(Z_UP_BUTTON_PIN) == LOW;
   bool downPressed = digitalRead(Z_DOWN_BUTTON_PIN) == LOW;
 
-  // Ignore both pressed at once. Moving toward a limit stops there, so the
-  // angle never leaves the range (works whichever limit is the larger angle).
+  // Do nothing if neither or both buttons are pressed
   if (upPressed == downPressed) {
     return;
   }
@@ -41,6 +42,7 @@ void servoZUpdate() {
   zServo.write(angle);
 }
 
+// Current servo angle
 uint8_t servoZAngle() {
   return angle;
 }
