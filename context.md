@@ -93,7 +93,7 @@ Joystick-controlled painting gantry (ECEN1400 project).
   Compare dates/contents before using either, keep the newest, then delete the stale copy.
 
 ## Keeping this file current
-Update this CLAUDE.md yourself, without being asked, in the same session whenever something important
+Update this context.md yourself, without being asked, in the same session whenever something important
 is discovered or added, and tell the user what changed. Examples:
 - A config.h value is changed or re-measured
 - Hardware, wiring, pins, or the schematic change
