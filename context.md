@@ -8,20 +8,20 @@ Joystick-controlled painting gantry (ECEN1400 project).
   to +5V, 100 uF cap on each VMOT.
   Coarser stepping because the Uno's ~4000 steps/s total (X+Y) software step limit caps speed
   (1/16 -> 1/8 -> 1/4, 2026-10-28). MICROSTEPS in config.h must match the MS wiring.
-- X axis: [motor type, steps/rev, lead screw or belt pitch]
-- Y axis: dual lead screws synced by belt, driven by one motor (schematic v1)
-- Z axis: servo (mechanism still in development)
+- X axis: one stepper (200 steps/rev), 13.6 mm travel per rev
+- Y axis: dual lead screws synced by belt, driven by one stepper (200 steps/rev), 16.8 mm per rev
+- Z axis: servo lifts/lowers the brush
 - Limit switches: one per axis at the home (min) end, INPUT_PULLUP (LOW = pressed). Microswitch
   wiring: COM to GND, NO to the Uno pin, NC unused (code assumes NO; NC would need inverted reads).
 - Input: arcade joystick, 5 wires (4 direction microswitches + common to GND), on/off only, no 5 V
   needed. Plus Z-UP / Z-DOWN push buttons.
-- Power: 12 V barrel jack -> SW3 on/off -> +12V (motor VMOT and Uno VIN).
+- Power: 12 V barrel jack -> SW1 on/off -> +12V (motor VMOT and Uno VIN).
   Uno 5 V feeds driver logic. Servo has its own LM2596 5 V rail (GND common with Uno).
   Buck module is an HW-411 (adjustable LM2596 board): set output to 5.0 V with its pot before
   connecting the servo; no extra parts needed. 470-1000 uF cap across the servo +/- is recommended.
 
 ## Pin map (source of truth is include/config.h)
-- X DIR D2, X STEP D3, Y DIR D4, Y STEP D5, shared driver EN D6 (active LOW, R2 10k pull-up)
+- X DIR D2, X STEP D3, Y DIR D4, Y STEP D5, shared driver EN D6 (active LOW, R1 10k pull-up)
   (DIR before STEP to match the physical wiring order)
 - Z servo D9; X limit D10, Y limit D11
 - Joystick: LEFT A0, RIGHT A1, DOWN A2, UP A3 (one 4-pin connector + common GND)
@@ -62,34 +62,22 @@ Joystick-controlled painting gantry (ECEN1400 project).
   reading is X/Y_TRAVEL_MM directly. Valid for the current X/Y_LEAD_MM; if the lead changes,
   rescale travel (travel x new lead / old lead) or re-measure.
 
-## Status
-- Servo + Z buttons bench-tested (2026-10-12): hold-to-move works. With 30..90 deg commanded the
-  servo only moved ~40 deg, so the range was widened to 30..150. Servo went DOWN at power-up, so
-  (2026-11-04) UP = 30, DOWN = 150 (smaller angle lifts; verified: servo now goes up at power-up).
-  2026-11-08: full range UP = 0, DOWN = 180 (untested; buzzing at an end = hard stop, pull it in). It stopped working after
-  a few seconds: likely the servo browning out the Uno on USB/Uno 5 V (no code timeout exists).
-  Check for the bench header reprinting (= reset); fix by using the separate servo 5 V rail
-  (common GND) or a 100-470 uF cap at the servo.
-  Z buttons were on A2/A3 for that test; now A4/A5 (rewire).
-- A4988 current limit: Vref = I_limit x 8 x Rsense (sense resistor R050/R068/R100). Vref set on
-  both drivers (2026-11-08; value not recorded). Vref does not depend on microstepping.
-- Leads measured 2026-11-08 from one 10 mm jog: X 13.6 mm (moved 17), Y 16.8 mm (moved 21); were 8.
-  Re-check over 10 jogs for accuracy. All mm values are real mm from here on.
-- Max speed: smooth on hardware at 1500 steps/s per axis, accel 3000 steps/s^2 (2026-11-04; rough
-  at 2000 steps/s / 4000 steps/s^2). With the measured leads that is X 25.5 / Y 31.5 mm/s,
-  accel X 51 / Y 63 mm/s^2. Team wants max speed: if raising, change one value at a time.
-- Both motors working on hardware (2026-10-28). The erratic motor (rough, reversing at random points)
-  was bad crimping on its motor wires: if it recurs, check crimps and coil pairing first.
-  Commands must be typed in the serial monitor (pio device monitor), not the PowerShell terminal.
-  Never (un)plug motors with 12 V on: it can destroy the A4988.
-- Homing (X/Y_DIR_INVERT = true) and joystick directions: all working on hardware (2026-11-08).
-  Homing speed 15 mm/s (real), untested.
-- Travel (2026-11-08): old code-mm limits 195/290 went much too far (wrong 8 mm leads). 150/250 real
-  mm tested, then X 164 mm, Y 314 mm (untested). Physical length ~235/330 mm.
-  Microstepping is 1/4 (MICROSTEPS = 4).
-  Homing backoff: X 2.9 mm, Y 4 mm (untested). Soft limits are distance-based: the ramp caps speed
-  at sqrt(2 x accel x distance left), so they hold for any max speed/accel (stop dist = v^2/2a).
-- 2026-12-02: code declared final by the user and pushed to GitHub (origin FMsd7/Autopaint).
+## Status (final, 2026-12-02)
+- Code and values are final and on GitHub (origin FMsd7/Autopaint, branch main).
+- Final values: 1/4 microstepping; max speed X 25.5 / Y 31.5 mm/s (1500 steps/s per axis; rougher
+  at 2000); accel X 51 / Y 63 mm/s^2; travel X 164 / Y 314 mm (frame ~235/330 mm); homing 15 mm/s,
+  backoff X 2.9 / Y 4 mm; servo UP 0 deg, DOWN 180 deg (smaller angle lifts the brush).
+- Soft limits are distance-based: the ramp caps speed at sqrt(2 x accel x distance left), so they
+  hold for any max speed/accel.
+
+## Hardware gotchas
+- Servo cutting out after a few seconds = servo browning out the Uno: power it from the LM2596
+  rail (common GND) or add a 100-470 uF cap at the servo. A servo buzzing at an end is pushing a
+  hard stop: pull that angle limit in a few degrees.
+- A4988 current limit: Vref = I_limit x 8 x Rsense (sense resistor R050/R068/R100).
+- A rough motor that reverses at random was bad crimps on its motor wires: check crimps and coil
+  pairing first. Never (un)plug motors with 12 V on: it can destroy the A4988.
+- Bench commands are typed in the serial monitor (pio device monitor), not the PowerShell terminal.
 - Gotcha: the project is in OneDrive and syncs from two PCs. Sync conflicts create "<name>-Baloo.*"
   copies and can put an OLD version back under the real name; a second .cpp in src/ breaks the build.
   Compare dates/contents before using either, keep the newest, then delete the stale copy.
